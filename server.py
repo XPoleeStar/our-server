@@ -7,6 +7,8 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 from cryptography.exceptions import InvalidSignature
 from mailer import send_email
+import time
+import hashlib
 
 # database
 import sqlite3
@@ -79,6 +81,7 @@ async def root(request: Request):
     if not result:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="login not found")
     valid_password, fullname, group, public_key_b64 = result
+    password = password = hashlib.sha256(str(password).encode('utf-8')).hexdigest()
     if password == valid_password:
         if key == valid_key:
             verify_signature(public_key_b64, signature, key, login, fullname, group)  
@@ -118,12 +121,17 @@ async def recovery(request:Request):
     public_key = request.headers.get("user-public-key")
     if not public_key: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="public_key is null")
 
-    cursor.execute("SELECT password FROM students WHERE login = ?", (login,))
+    cursor.execute("SELECT password, time FROM students WHERE login = ?", (login,))
     result = cursor.fetchone()
     if not result: return
-    valid_password = result[0]
-    if password == valid_password:
-        cursor.execute("UPDATE students SET public_key = ? WHERE login = ?", (public_key, login))
+    valid_password, our_time = result
+    real_time = int(time.time()) 
+    difference = real_time - our_time
+
+    password = password = hashlib.sha256(str(password).encode('utf-8')).hexdigest()
+    if password == valid_password and difference > 2419200 :
+        cursor.execute("UPDATE students SET public_key = ? time = unixepoch() WHERE login = ?", (public_key, login))
+        connection.commit()
     else: return
 
 @app.post("/verify")
@@ -138,13 +146,14 @@ async def verivy(request:Request):
         if password == os.getenv("TEACHER_PASSWORD"): return "teacher"
         else: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный пароль")
     else:
-        cursor.execute("SELECT password FROM students WHERE login = ?", (login,))
+        cursor.execute("SELECT password FROM students WHERE login = ?", (login,)) #чиста заколхозили по каiiiifuuuuu
         correct_password = cursor.fetchone()
         if correct_password: correct_password = correct_password[0]
         if not correct_password: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный логин")
         public_key = request.headers.get("user-public-key")
         if not public_key: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="public_key is null")
-       
+
+        password = password = hashlib.sha256(str(password).encode('utf-8')).hexdigest()
         if password == correct_password:
             cursor.execute("UPDATE students SET public_key = ?, time = unixepoch() WHERE login = ? AND (public_key IS NULL OR public_key = '')", (public_key, login))
             connection.commit()
@@ -163,4 +172,8 @@ async def shutdown():
     df.to_excel("result.xlsx", index=False)
     connection.close()
     # send a mail
+<<<<<<< HEAD
     await send_email("", "test 3", "результат посещаемости", "result.xlsx")
+=======
+    #await send_email("", "test 3", "результат посещаемости", "result.xlsx")
+>>>>>>> 2448162 (они опять все переделали ,а именно: добавили безполезное хеширование без соли для галочки, а также убрали совсем малеькие баги изза которых сервер умирал)
