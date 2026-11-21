@@ -1,5 +1,5 @@
 const host = 'http://192.168.1.15:8000';
-const delay = 1000;
+const delay = 100000000;
 const times = 5;
 
 const loginElem = document.getElementById('login');
@@ -187,7 +187,7 @@ document.getElementById('teacher')
     passwordElem.value = await dbGet('password') ?? '';
     keyPair = await dbGet('keyPair') ?? await generateKeyPair();
     agreeElem.checked = await dbGet('agree') ?? false;
-    publicKey = exportPublicKey(keyPair);
+    publicKey = await exportPublicKey(keyPair);
     verified = await dbGet('verified') ?? false;
 })();
 

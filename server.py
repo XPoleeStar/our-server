@@ -55,13 +55,17 @@ async def root(request: Request):
     global valid_key
 
     login = request.headers.get("user-login")
-    if not login: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Укажите логин")
+    print("sdfsdfsd", login)
+    if not login: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Укаите логин")
 
     password = request.headers.get("user-password")
     if not password: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Укажите пароль")
 
-    if login == os.getenv("TEACHER_LOGIN") and password == os.getenv("TEACHER_PASSWORD"): 
-        key = await request.body()
+    key = await request.body()
+    if not key: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="внутренняя ошибка")
+
+    if login == os.getenv("TEACHER_LOGIN") and password == os.getenv("TEACHER_PASSWORD"):
+        valid_key = key
         if not key: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="key is null")
         return
 
@@ -69,7 +73,7 @@ async def root(request: Request):
     if not signature: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="signature is null")
 
 #database
-    cursor.execute("SELECT password, fullname, students_group, public_key, login FROM students WHERE login = ?", (login,))
+    cursor.execute("SELECT password, fullname, students_group, public_key FROM students WHERE login = ?", (login,))
     result = cursor.fetchone()
    
     if not result:
@@ -101,7 +105,7 @@ def verify_signature(public_key_b64: str, signature_b64: str, signed_data: str, 
         ) 
         cursor.execute("INSERT INTO present(login, fullname, students_group) VALUES(?, ?, ?) ON CONFLICT(login) DO NOTHING", (login, fullname, group))
         connection.commit()
-    except InvalidSignature: return 
+    except InvalidSignature: return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Некорректная сессия")
 
 @app.post("/recovery")
 async def recovery(request:Request):
@@ -131,7 +135,7 @@ async def verivy(request:Request):
     if not password: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Укажите пароль")
     
     if login == os.getenv("TEACHER_LOGIN"):
-        if password == os.getenv("TEACHER_PASSWORD"): return "theacher"
+        if password == os.getenv("TEACHER_PASSWORD"): return "teacher"
         else: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный пароль")
     else:
         cursor.execute("SELECT password FROM students WHERE login = ?", (login,))
@@ -142,8 +146,9 @@ async def verivy(request:Request):
         if not public_key: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="public_key is null")
        
         if password == correct_password:
-            cursor.execute("UPDATE students SET public_key = ? WHERE login = ? AND (public_key IS NULL OR public_key = '')", (public_key, login))
-            return "stedent"
+            cursor.execute("UPDATE students SET public_key = ?, time = unixepoch() WHERE login = ? AND (public_key IS NULL OR public_key = '')", (public_key, login))
+            connection.commit()
+            return "student"
         else: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный пароль")
     
 
@@ -152,11 +157,10 @@ async def shutdown():
 #import to green xyinia
     df = pd.read_sql_query("SELECT students_group, fullname FROM present", connection)
     df = df.sort_values(
-    by=["Группа", "ФИО"],
+    by=["students_group", "fullname"],
     key=lambda s: s.str.lower().str.replace("ё", "е")
 )
     df.to_excel("result.xlsx", index=False)
     connection.close()
-    #send a mail
- 
+    # send a mail
     await send_email("", "test 3", "результат посещаемости", "result.xlsx")
