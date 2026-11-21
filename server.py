@@ -60,29 +60,21 @@ async def root(request: Request):
     password = request.headers.get("user-password")
     if not password: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Укажите пароль")
 
-    key = await request.body()
-    if not key: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="key is null")
+    if login == os.getenv("TEACHER_LOGIN") and password == os.getenv("TEACHER_PASSWORD"): 
+        key = await request.body()
+        if not key: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="key is null")
+        return
 
-    # is teacher
-    if login == os.getenv("TEACHER_LOGIN") and password == os.getenv("TEACHER_PASSWORD"):
-        valid_key = key
-    
     signature = request.headers.get("user-signature")
     if not signature: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="signature is null")
 
-    public_key = request.headers.get("user-public-key")
-    if not public_key: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="public_key is null")
-
 #database
-    cursor.execute("UPDATE students SET public_key = ? WHERE login = ? AND (public_key IS NULL OR public_key = '')", (public_key, login))
-    connection.commit()
     cursor.execute("SELECT password, fullname, students_group, public_key, login FROM students WHERE login = ?", (login,))
     result = cursor.fetchone()
-    
-    
+   
     if not result:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="login not found")
-    valid_password, fullname, group, public_key_b64, students_login = result
+    valid_password, fullname, group, public_key_b64 = result
     if password == valid_password:
         if key == valid_key:
             verify_signature(public_key_b64, signature, key, login, fullname, group)  
@@ -90,7 +82,6 @@ async def root(request: Request):
     else: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="wrong password")
 
 def verify_signature(public_key_b64: str, signature_b64: str, signed_data: str, login, fullname, group):
-    print(public_key_b64, signature_b64)
     public_key_bytes = base64.b64decode(public_key_b64)
     signature_bytes = base64.b64decode(signature_b64)
 
@@ -113,7 +104,7 @@ def verify_signature(public_key_b64: str, signature_b64: str, signed_data: str, 
     except InvalidSignature: return 
 
 @app.post("/recovery")
-async def recovery(request):
+async def recovery(request:Request):
     login = request.headers.get("user-login")
     if not login: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Укажите логин")
 
@@ -130,6 +121,31 @@ async def recovery(request):
     if password == valid_password:
         cursor.execute("UPDATE students SET public_key = ? WHERE login = ?", (public_key, login))
     else: return
+
+@app.post("/verify")
+async def verivy(request:Request):
+    login = request.headers.get("user-login")
+    if not login: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Укажите логин")
+
+    password = request.headers.get("user-password")
+    if not password: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Укажите пароль")
+    
+    if login == os.getenv("TEACHER_LOGIN"):
+        if password == os.getenv("TEACHER_PASSWORD"): return "theacher"
+        else: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный пароль")
+    else:
+        cursor.execute("SELECT password FROM students WHERE login = ?", (login,))
+        correct_password = cursor.fetchone()
+        if correct_password: correct_password = correct_password[0]
+        if not correct_password: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный логин")
+        public_key = request.headers.get("user-public-key")
+        if not public_key: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="public_key is null")
+       
+        if password == correct_password:
+            cursor.execute("UPDATE students SET public_key = ? WHERE login = ? AND (public_key IS NULL OR public_key = '')", (public_key, login))
+            return "stedent"
+        else: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный пароль")
+    
 
 @app.on_event("shutdown")
 async def shutdown():
