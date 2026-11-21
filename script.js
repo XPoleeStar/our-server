@@ -6,6 +6,7 @@ const loginElem = document.getElementById('login');
 const passwordElem = document.getElementById('password');
 const agreeElem = document.getElementById('agree');
 
+let verified = null;
 let publicKey = null;
 let keyPair = null;
 
@@ -80,36 +81,39 @@ document.getElementById('student')
         alert('Согласны ли вы с пользовательским соглашением?');
         return;
     }
-    // fetch(`${host}/valid`, {
-    //     method: 'POST',
-    //     headers: {
-    //         'user-login': loginElem.value,
-    //         'user-password': passwordElem.value,
-    //         'user-public-key': publicKey
-    //     }
-    // }).then(async res => {
-    //     if (await res.text() != 'login not found') return 
-    // });
-    qrcode = null;
-    qrcodeElem.innerHTML = '';
-    const scan = new Html5Qrcode('qrcode');
-    scan.start(
-        {facingMode: 'environment'},
-        {}, async (sessionKey) => {
-            await scan.stop();
-            scan.clear();
-            fetch(host, {
-                method: 'POST',
-                headers: {
-                    'user-login': loginElem.value,
-                    'user-password': passwordElem.value,
-                    'user-signature': await signSessionKey(keyPair, sessionKey),
-                    'user-public-key': await exportPublicKey(keyPair)
-                },
-                body: sessionKey
-            });
+    fetch(`${host}/verify`, {
+        method: 'POST',
+        headers: {
+            'user-login': loginElem.value,
+            'user-password': passwordElem.value,
+            'user-public-key': publicKey
         }
-    );
+    }).then(async res => {
+        if (!res.ok) {
+            alert(JSON.parse(await res.text()).detail);
+            return;
+        }
+        qrcode = null;
+        qrcodeElem.innerHTML = '';
+        const scan = new Html5Qrcode('qrcode');
+        scan.start(
+            {facingMode: 'environment'},
+            {}, async (sessionKey) => {
+                await scan.stop();
+                scan.clear();
+                fetch(host, {
+                    method: 'POST',
+                    headers: {
+                        'user-login': loginElem.value,
+                        'user-password': passwordElem.value,
+                        'user-signature': await signSessionKey(keyPair, sessionKey),
+                        'user-public-key': await exportPublicKey(keyPair)
+                    },
+                    body: sessionKey
+                });
+            }
+        );
+    });
     mode = 'student';
 });
 
@@ -132,47 +136,50 @@ document.getElementById('teacher')
         alert('Согласны ли вы с пользовательским соглашением?');
         return;
     }
-    // fetch(`${host}/valid`, {
-    //     method: 'POST',
-    //     headers: {
-    //         'user-login': loginElem.value,
-    //         'user-password': passwordElem.value
-    //     }
-    // }).then(async res => {
-    //     if (await res.text() != 'login not found') return;
-    // });
-    let counter = 0;
-    const generate = () => {
-        const sessionKey = generateSessionKey();
-        fetch(host, {
-            method: 'POST',
-            headers: {
-                'user-login': loginElem.value,
-                'user-password': passwordElem.value
-            },
-            body: sessionKey
-        });
-        if (!qrcode) {
-            qrcodeElem.innerHTML = '';
-            qrcode = new QRCode('qrcode', {
-                text: sessionKey,
-                colorDark: '#004890'
-            });
-        } else {
-            qrcode.makeCode(sessionKey);
+    fetch(`${host}/verify`, {
+        method: 'POST',
+        headers: {
+            'user-login': loginElem.value,
+            'user-password': passwordElem.value
         }
-    }
-    generate();
-    const interval = setInterval(() => {
-        if (counter > times - 2 || mode != 'teacher') {
-            clearInterval(interval);
-            mode = null;
+    }).then(async res => {
+        if (!res.ok) {
+            alert(JSON.parse(await res.text()).detail);
             return;
         }
+        let counter = 0;
+        const generate = () => {
+            const sessionKey = generateSessionKey();
+            fetch(host, {
+                method: 'POST',
+                headers: {
+                    'user-login': loginElem.value,
+                    'user-password': passwordElem.value
+                },
+                body: sessionKey
+            });
+            if (!qrcode) {
+                qrcodeElem.innerHTML = '';
+                qrcode = new QRCode('qrcode', {
+                    text: sessionKey,
+                    colorDark: '#004890'
+                });
+            } else {
+                qrcode.makeCode(sessionKey);
+            }
+        }
         generate();
-        counter++;
-    }, delay);
-    mode = 'teacher';
+        const interval = setInterval(() => {
+            if (counter > times - 2 || mode != 'teacher') {
+                clearInterval(interval);
+                mode = null;
+                return;
+            }
+            generate();
+            counter++;
+        }, delay);
+        mode = 'teacher';
+    });
 });
 
 (async () => {
@@ -181,6 +188,7 @@ document.getElementById('teacher')
     keyPair = await dbGet('keyPair') ?? await generateKeyPair();
     agreeElem.checked = await dbGet('agree') ?? false;
     publicKey = exportPublicKey(keyPair);
+    verified = await dbGet('verified') ?? false;
 })();
 
 onbeforeunload = () => {
@@ -188,4 +196,5 @@ onbeforeunload = () => {
     dbSet('password', passwordElem.value);
     dbSet('keyPair', keyPair);
     dbSet('agree', agreeElem.checked);
+    dbSet('verified', verified);
 }
