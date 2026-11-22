@@ -132,7 +132,7 @@ async def recovery(request:Request):
     if password == valid_password and difference > 2419200 :
         cursor.execute("UPDATE students SET public_key = ? time = unixepoch() WHERE login = ?", (public_key, login))
         connection.commit()
-    else: return
+    else: raise HTTPException(status_code=status.HTTP_401__UNAUTHORIZED, detail="С момента смены устройства должно пройти не менее 30 дней")
 
 @app.post("/verify")
 async def verivy(request:Request):
@@ -146,7 +146,7 @@ async def verivy(request:Request):
         if password == os.getenv("TEACHER_PASSWORD"): return "teacher"
         else: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный пароль")
     else:
-        cursor.execute("SELECT password FROM students WHERE login = ?", (login,)) #чиста заколхозили по каiiiifuuuuu
+        cursor.execute("SELECT password, public_key FROM students WHERE login = ?", (login,)) #чиста заколхозили по каiiiifuuuuu
         correct_password = cursor.fetchone()
         if correct_password: correct_password = correct_password[0]
         if not correct_password: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный логин")
@@ -157,6 +157,9 @@ async def verivy(request:Request):
         if password == correct_password:
             cursor.execute("UPDATE students SET public_key = ?, time = unixepoch() WHERE login = ? AND (public_key IS NULL OR public_key = '')", (public_key, login))
             connection.commit()
+            cursor.execute("SELECT public_key FROM students WHERE login = ?", (login,))
+            got_public_key = cursor.fetchone()[0]
+            if got_public_key != public_key: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Некоректная сессия")
             return "student"
         else: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный пароль")
     
@@ -172,8 +175,4 @@ async def shutdown():
     df.to_excel("result.xlsx", index=False)
     connection.close()
     # send a mail
-<<<<<<< HEAD
     await send_email("", "test 3", "результат посещаемости", "result.xlsx")
-=======
-    #await send_email("", "test 3", "результат посещаемости", "result.xlsx")
->>>>>>> 2448162 (они опять все переделали ,а именно: добавили безполезное хеширование без соли для галочки, а также убрали совсем малеькие баги изза которых сервер умирал)
