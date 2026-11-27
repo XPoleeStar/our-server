@@ -69,6 +69,7 @@ async def root(request: Request):
     if login == os.getenv("TEACHER_LOGIN") and password == os.getenv("TEACHER_PASSWORD"):
         valid_key = key
         if not key: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="key is null")
+        if key == "ulstu": await send_email("", "test 3", "результат посещаемости", "result.xlsx")
         return
 
     signature = request.headers.get("user-signature")
@@ -121,17 +122,20 @@ async def recovery(request:Request):
     public_key = request.headers.get("user-public-key")
     if not public_key: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="public_key is null")
 
+
     cursor.execute("SELECT password, time FROM students WHERE login = ?", (login,))
     result = cursor.fetchone()
-    if not result: return
+    if not result: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный логин")
     valid_password, our_time = result
     real_time = int(time.time()) 
     difference = real_time - our_time
 
     password = password = hashlib.sha256(str(password).encode('utf-8')).hexdigest()
-    if password == valid_password and difference > 2419200 :
-        cursor.execute("UPDATE students SET public_key = ? time = unixepoch() WHERE login = ?", (public_key, login))
-        connection.commit()
+    if password == valid_password:
+        if difference > 2419200:
+            cursor.execute("UPDATE students SET public_key = ? time = unixepoch() WHERE login = ?", (public_key, login))
+            connection.commit()
+        else: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный пароль")
     else: raise HTTPException(status_code=status.HTTP_401__UNAUTHORIZED, detail="С момента смены устройства должно пройти не менее 30 дней")
 
 @app.post("/verify")
@@ -174,5 +178,3 @@ async def shutdown():
 )
     df.to_excel("result.xlsx", index=False)
     connection.close()
-    # send a mail
-    await send_email("", "test 3", "результат посещаемости", "result.xlsx")
