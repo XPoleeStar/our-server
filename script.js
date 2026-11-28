@@ -1,6 +1,6 @@
-const host = 'http://192.168.1.15:8000';
-const delay = 100000000;
-const times = 5;
+const host = 'http://127.0.0.1:2000';
+const delay = 3000;
+const times = 3;
 
 const loginElem = document.getElementById('login');
 const passwordElem = document.getElementById('password');
@@ -69,16 +69,16 @@ let qrcode = null;
 document.getElementById('student')
 .addEventListener('click', async () => {
     if (mode == 'student') return;
-    if (!loginElem.value) {
-        alert('Укажите логин');
+    if (!validateHeader(loginElem.value)) {
+        alert('Некорректный логин');
         return;
     }
-    if (!passwordElem.value) {
-        alert('Укажите пароль');
+    if (!validateHeader(passwordElem.value)) {
+        alert('Некорректный пароль');
         return;
     }
     if (!agreeElem.checked) {
-        alert('Согласны ли вы с пользовательским соглашением?');
+        alert('Необходимо согласие с пользовательским соглашением');
         return;
     }
     fetch(`${host}/verify`, {
@@ -89,9 +89,19 @@ document.getElementById('student')
             'user-public-key': publicKey
         }
     }).then(async res => {
+        const body = await res.json();;
         if (!res.ok) {
-            alert(JSON.parse(await res.text()).detail);
+            if (body.detail == 'Некоректная сессия') {
+                alert('Пользователь с таким логином уже авторизован на другом устройстве');
+                return;
+            }
+            alert(body.detail);
             return;
+        } else {
+            if (body == 'teacher') {
+                alert('Нельзя отмечаться с аккаунта преподавателя');
+                return;
+            }
         }
         qrcode = null;
         qrcodeElem.innerHTML = '';
@@ -111,10 +121,11 @@ document.getElementById('student')
                     },
                     body: sessionKey
                 });
+                mode = null;
             }
         );
+        mode = null;
     });
-    mode = 'student';
 });
 
 const qrcodeElem = document.getElementById('qrcode');
@@ -124,16 +135,16 @@ let isTeacher = false;
 document.getElementById('teacher')
 .addEventListener('click', () => {
     if (mode == 'teacher') return;
-    if (!loginElem.value) {
-        alert('Укажите логин');
+    if (!validateHeader(loginElem.value)) {
+        alert('Некорректный логин');
         return;
     }
-    if (!passwordElem.value) {
-        alert('Укажите пароль');
+    if (!validateHeader(passwordElem.value)) {
+        alert('Некорректный пароль');
         return;
     }
     if (!agreeElem.checked) {
-        alert('Согласны ли вы с пользовательским соглашением?');
+        alert('Необходимо согласие с пользовательским соглашением');
         return;
     }
     fetch(`${host}/verify`, {
@@ -143,8 +154,14 @@ document.getElementById('teacher')
             'user-password': passwordElem.value
         }
     }).then(async res => {
+        const body = await res.json();;
         if (!res.ok) {
-            alert(JSON.parse(await res.text()).detail);
+            if (body.detail == 'public_key is null') {
+                alert('Нельзя отмечать с аккаунта студента');
+            } else {
+                alert(body.detail);
+            }
+            
             return;
         }
         let counter = 0;
@@ -167,12 +184,21 @@ document.getElementById('teacher')
             } else {
                 qrcode.makeCode(sessionKey);
             }
+            qrcodeElem.removeAttribute('title');
         }
         generate();
         const interval = setInterval(() => {
             if (counter > times - 2 || mode != 'teacher') {
                 clearInterval(interval);
                 mode = null;
+                fetch(host, {
+                    method: 'POST',
+                    headers: {
+                        'user-login': loginElem.value,
+                        'user-password': passwordElem.value
+                    },
+                    body: 'ulstu'
+                });
                 return;
             }
             generate();
@@ -198,3 +224,57 @@ onbeforeunload = () => {
     dbSet('agree', agreeElem.checked);
     dbSet('verified', verified);
 }
+
+function validateHeader(value) {
+    return typeof value === 'string'
+        && value.trim().length > 0
+        && /^[\x09\x20-\x7E\x80-\xFF]+$/.test(value);
+}
+
+document.getElementById('recovery')
+.addEventListener('click', () => {
+    if (!validateHeader(loginElem.value)) {
+        alert('Некорректный логин');
+        return;
+    }
+    if (!validateHeader(passwordElem.value)) {
+        alert('Некорректный пароль');
+        return;
+    }
+    if (!agreeElem.checked) {
+        alert('Необходимо согласие с пользовательским соглашением');
+        return;
+    }
+    fetch(`${host}/verify`, {
+        method: 'POST',
+        headers: {
+            'user-login': loginElem.value,
+            'user-password': passwordElem.value,
+            'user-public-key': publicKey
+        }
+    }).then(async res => {
+        const body = await res.json();
+        if (!res.ok && body.detail != 'Некоректная сессия') {
+            alert(body.detail);
+            return;
+        } else {
+            if (body == 'teacher') {
+                alert('Нельзя сменить устройство с аккаунта преподавателя');
+                return;
+            }
+        }
+        fetch(`${host}/recovery`, {
+            method: 'POST',
+            headers: {
+                'user-login': loginElem.value,
+                'user-password': passwordElem.value,
+                'user-public-key': publicKey
+            }
+        }).then(async res => {
+            if (res.ok)
+                alert('Устройство успешно сменено')
+            else
+                alert(await res.json().detail);
+        });
+    });
+});

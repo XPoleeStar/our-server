@@ -47,6 +47,7 @@ input {
 #qrcode {
   overflow: hidden;
   background: #004890;
+  background-image: url(bg.svg);
 }
 
 #qrcode > * {
@@ -75,6 +76,3 @@ a {
   margin: auto;
 }
 
-#message {
-  
-}
