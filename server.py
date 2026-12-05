@@ -6,12 +6,15 @@ import base64
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 from cryptography.exceptions import InvalidSignature
-from mailer import send_email
 import time
 import hashlib
-
-# database
+import requests
+from dotenv import load_dotenv
 import sqlite3
+
+load_dotenv()  
+BREVO_KEY = os.getenv("BREVO_API_KEY")
+
 connection = sqlite3.connect('my_database.db')
 cursor = connection.cursor()
 cursor.execute('''
@@ -36,11 +39,6 @@ CREATE TABLE present  (
 
 connection.commit()
 
-try:
-    os.remove("result.xlsx")
-except FileNotFoundError:
-    pass
-
 app = FastAPI()
 
 app.add_middleware(
@@ -57,19 +55,59 @@ async def root(request: Request):
     global valid_key
 
     login = request.headers.get("user-login")
-    print("sdfsdfsd", login)
-    if not login: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Укаите логин")
+
+    if not login: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Укажите логин")
 
     password = request.headers.get("user-password")
     if not password: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Укажите пароль")
 
     key = await request.body()
-    if not key: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="внутренняя ошибка")
+    if not key: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Внутренняя ошибка")
 
     if login == os.getenv("TEACHER_LOGIN") and password == os.getenv("TEACHER_PASSWORD"):
-        valid_key = key
         if not key: raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="key is null")
-        if key == "ulstu": await send_email("", "test 3", "результат посещаемости", "result.xlsx")
+        keyy = key.decode("utf-8").strip()
+        if keyy == "ulstu":
+            file_path="/var/www/ulstu/result.xlsx"
+            try:
+                os.remove(file_path)
+            except FileNotFoundError:
+                pass
+            df = pd.read_sql_query("SELECT students_group, fullname FROM present", connection)
+            df = df.sort_values(
+            by=["students_group", "fullname"],
+            key=lambda s: s.str.lower().str.replace("ё", "е"))
+            df.to_excel(file_path, index=False)
+
+            with open(file_path, "rb") as f:
+                file_content = base64.b64encode(f.read()).decode("utf-8")
+            url = "https://api.brevo.com/v3/smtp/email"
+            headers = {
+                "accept": "application/json",
+                "api-key": BREVO_KEY, # Ключ из переменной окружения
+                "content-type": "application/json"
+            }
+            payload = {
+                "sender": {
+                    "name": "ulstu.helper",
+                    "email": "ulstu.response@gmail.com" # Верифицированный адрес!
+                },
+                "to": [
+                    {"email": "proshkimax2@gmail.com", "Преподаватель": "Преподаватель"}
+                ],
+                "subject": "Отчёт в формате XLSX",
+                "htmlContent": "<p>Здравствуйте!<br>Во вложении находится запрошенный отчёт.</p>",
+                "attachment": [
+                    {
+                        "content": file_content,
+                        "name": "result.xlsx" # Имя файла, которое увидит получатель
+                    }
+                ]
+            }
+            response = requests.post(url, json=payload, headers=headers)   
+            key = os.getenv("DONT_THINK_BOUT_IT")
+            return
+        valid_key = key
         return
 
     signature = request.headers.get("user-signature")
@@ -130,13 +168,13 @@ async def recovery(request:Request):
     real_time = int(time.time()) 
     difference = real_time - our_time
 
-    password = password = hashlib.sha256(str(password).encode('utf-8')).hexdigest()
+    password = hashlib.sha256(str(password).encode('utf-8')).hexdigest()
     if password == valid_password:
         if difference > 2419200:
-            cursor.execute("UPDATE students SET public_key = ? time = unixepoch() WHERE login = ?", (public_key, login))
+            cursor.execute("UPDATE students SET public_key = ?, time = unixepoch() WHERE login = ?", (public_key, login))
             connection.commit()
-        else: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный пароль")
-    else: raise HTTPException(status_code=status.HTTP_401__UNAUTHORIZED, detail="С момента смены устройства должно пройти не менее 30 дней")
+        else: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="С момента смены устройства должно пройти не менее 30 дней")
+    else: raise HTTPException(status_code=status.HTTP_401__UNAUTHORIZED, detail="Неверный пароль")
 
 @app.post("/verify")
 async def verivy(request:Request):
@@ -159,7 +197,8 @@ async def verivy(request:Request):
 
         password = password = hashlib.sha256(str(password).encode('utf-8')).hexdigest()
         if password == correct_password:
-            cursor.execute("UPDATE students SET public_key = ?, time = unixepoch() WHERE login = ? AND (public_key IS NULL OR public_key = '')", (public_key, login))
+            cursor.execute("""
+            UPDATE students SET public_key = ?, time = CASE WHEN time IS NULL OR time = 0 THEN unixepoch() ELSE time END WHERE login = ? AND (public_key IS NULL OR public_key = '')""", (public_key, login))
             connection.commit()
             cursor.execute("SELECT public_key FROM students WHERE login = ?", (login,))
             got_public_key = cursor.fetchone()[0]
@@ -170,11 +209,4 @@ async def verivy(request:Request):
 
 @app.on_event("shutdown")
 async def shutdown():
-#import to green xyinia
-    df = pd.read_sql_query("SELECT students_group, fullname FROM present", connection)
-    df = df.sort_values(
-    by=["students_group", "fullname"],
-    key=lambda s: s.str.lower().str.replace("ё", "е")
-)
-    df.to_excel("result.xlsx", index=False)
     connection.close()

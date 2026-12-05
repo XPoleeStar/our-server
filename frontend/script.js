@@ -1,6 +1,6 @@
-const host = 'http://127.0.0.1:2000';
+const host = 'https://ulstu.site';
 const delay = 3000;
-const times = 3;
+const times = 20;
 
 const loginElem = document.getElementById('login');
 const passwordElem = document.getElementById('password');
