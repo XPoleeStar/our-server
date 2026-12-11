@@ -106,6 +106,17 @@ async def root(request: Request):
             }
             response = requests.post(url, json=payload, headers=headers)   
             key = os.getenv("DONT_THINK_BOUT_IT")
+            
+            cursor.execute("DROP TABLE IF EXISTS present")
+
+            cursor.execute('''
+            CREATE TABLE present  (
+                login TEXT NOT NULL PRIMARY KEY,
+                fullname TEXT NOT NULL,
+                students_group TEXT NOT NULL
+            )
+            ''')
+            connection.commit()
             return
         valid_key = key
         return

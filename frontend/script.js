@@ -274,7 +274,7 @@ document.getElementById('recovery')
             if (res.ok)
                 alert('Устройство успешно сменено')
             else
-                alert(await res.json().detail);
+                alert((await res.json()).detail);
         });
     });
 });
